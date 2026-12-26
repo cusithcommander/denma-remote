@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>電マ リモートコントロール</title>
+    <style>
+      button { min-height: 2.75rem; }
+      :root{
+        --bg:#050706;
+        --panel:#0b100e;
+        --line:#223029;
+        --text:#e8f0eb;
+        --muted:#8fa398;
+        --ecg:#3dff73;
+        --ecg-dim:#14532d;
+        --off:#3a4440;
+        --sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+        --num-font: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Roboto Mono", monospace;
+      }
+      *{ box-sizing:border-box; }
+      html,body{ margin:0; height:100%; }
+      body{
+        background:var(--bg);
+        color:var(--text);
+        font-family:var(--sans);
+        -webkit-font-smoothing:antialiased;
+        display:flex; flex-direction:column;
+        min-height:100dvh;
+        overflow:hidden;
+      }
+
+      /* ---------- waveform (the whole screen) ---------- */
+      .stage{
+        position:relative;
+        flex:1 1 auto;
+        min-height:0;
+        background:
+          linear-gradient(rgba(61,255,115,.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(61,255,115,.05) 1px, transparent 1px),
+          #070a09;
+        background-size:26px 26px;
+        transition:opacity .45s ease;
+      }
+      .stage.is-off{
+        background:
+          linear-gradient(rgba(140,170,155,.03) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(140,170,155,.03) 1px, transparent 1px),
+          #050606;
+        background-size:26px 26px;
+      }
+      canvas#trace{ display:block; position:absolute; inset:0; width:100%; height:100%; }
+      .ecg-tag{
+        position:absolute; top:14px; left:16px;
+        font-family:var(--num-font);
+        font-size:14px; font-weight:700; letter-spacing:.08em;
+        color:var(--ecg);
+        pointer-events:none;
+        transition:color .3s ease, opacity .3s ease;
+      }
+      .stage.is-off .ecg-tag{ color:var(--muted); opacity:.55; }
+      .readout{
+        position:absolute; top:14px; right:16px;
+        font-family:var(--num-font);
+        font-size:13px; font-weight:700; letter-spacing:.06em;
+        color:var(--ecg);
+        pointer-events:none;
+        transition:color .3s ease, opacity .3s ease;
+      }
+      .stage.is-off .readout{ color:var(--muted); opacity:.55; }
+
+      /* ---------- control deck ---------- */
+      .deck{
+        flex:none;
+        display:flex; flex-direction:column; align-items:center;
+        gap:12px;
+        padding:14px 16px 16px;
+        padding-bottom:calc(16px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        background:var(--bg);
+      }
+
+      /* pattern buttons */
+      .pattern-grid{
+        display:grid;
+        grid-template-columns:repeat(4, 1fr);
+        gap:6px;
+        width:100%; max-width:560px;
+      }
+      .pat-btn{
+        appearance:none; cursor:pointer;
+        background:var(--panel);
+        border:1px solid var(--line);
+        color:var(--muted);
+        font-family:var(--sans);
+        font-size:13px; font-weight:700; letter-spacing:.04em;
+        border-radius:10px;
+        padding:8px 2px;
+        transition:background .15s ease, color .15s ease, border-color .15s ease;
+      }
+      .pat-btn:focus-visible{ outline:2px solid var(--ecg); outline-offset:2px; }
+      .pat-btn.active{
+        background:rgba(61,255,115,.13);
+        border-color:var(--ecg);
+        color:var(--ecg);
+      }
+
+      /* strength slider */
+      .slider-row{
+        display:flex; align-items:center; gap:12px;
+        width:100%; max-width:560px;
+      }
+      .slider-label{
+        flex:none;
+        font-size:13px; font-weight:700; letter-spacing:.08em;
+        color:var(--muted);
+      }
+      .slider-val{
+        flex:none;
+        font-family:var(--num-font);
+        font-size:14px; font-weight:700;
+        min-width:3.4em; text-align:right;
+        color:var(--text);
+      }
+      input[type="range"]{
+        flex:1 1 auto; min-width:0;
+        appearance:none; -webkit-appearance:none;
+        height:28px;
+        background:transparent;
+        cursor:pointer;
+      }
+      input[type="range"]:focus-visible{ outline:2px solid var(--ecg); outline-offset:2px; border-radius:6px; }
+      input[type="range"]::-webkit-slider-runnable-track{
+        height:6px; border-radius:999px;
+        background:linear-gradient(90deg, var(--ecg-dim), var(--ecg));
+      }
+      input[type="range"]::-webkit-slider-thumb{
+        -webkit-appearance:none;
+        width:24px; height:24px; border-radius:50%;
+        background:var(--ecg);
+        border:2px solid #04140a;
+        margin-top:-9px;
+      }
+      input[type="range"]::-moz-range-track{
+        height:6px; border-radius:999px;
+        background:linear-gradient(90deg, var(--ecg-dim), var(--ecg));
+      }
+      input[type="range"]::-moz-range-thumb{
+        width:20px; height:20px; border-radius:50%;
+        background:var(--ecg);
+        border:2px solid #04140a;
+      }
+
+      /* ON / OFF switch */
+      .power-switch{
+        display:inline-flex;
+        background:var(--panel);
+        border:1px solid var(--line);
+        border-radius:999px;
+        padding:5px;
+        gap:5px;
+      }
+      .power-btn{
+        appearance:none; cursor:pointer;
+        border:1px solid transparent;
+        background:transparent;
+        color:var(--muted);
+        font-family:var(--num-font);
+        font-size:17px; font-weight:700; letter-spacing:.14em;
+        border-radius:999px;
+        padding:10px 38px;
+        min-width:118px;
+        transition:background .18s ease, color .18s ease, border-color .18s ease;
+      }
+      .power-btn:focus-visible{ outline:2px solid var(--ecg); outline-offset:2px; }
+      .power-btn.on-active{
+        background:var(--ecg); border-color:var(--ecg); color:#04140a;
+      }
+      .power-btn.off-active{
+        background:var(--off); border-color:#4a5751; color:#e8f0eb;
+      }
+      /* ---------- MQTT sync panel ---------- */
+      .sync-panel{
+        width:100%; max-width:560px;
+        background:var(--panel);
+        border:1px solid var(--line);
+        border-radius:12px;
+        padding:10px 12px;
+        display:flex; flex-direction:column; gap:8px;
+      }
+      .sync-row{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .sync-row[hidden], .sync-hint[hidden]{ display:none; }
+      .role-switch{
+        display:inline-flex;
+        background:var(--bg);
+        border:1px solid var(--line);
+        border-radius:999px;
+        padding:3px; gap:3px;
+      }
+      .role-btn{
+        appearance:none; cursor:pointer;
+        border:1px solid transparent;
+        background:transparent;
+        color:var(--muted);
+        font-family:var(--sans);
+        font-size:13px; font-weight:700; letter-spacing:.06em;
+        border-radius:999px;
+        padding:6px 16px;
+      }
+      .role-btn:focus-visible{ outline:2px solid var(--ecg); outline-offset:2px; }
+      .role-btn.active{ background:var(--ecg); color:#04140a; }
+      .conn{
+        margin-left:auto;
+        display:inline-flex; align-items:center; gap:6px;
+        font-family:var(--num-font);
+        font-size:12px; font-weight:700; letter-spacing:.05em;
+        color:var(--muted);
+        white-space:nowrap;
+      }
+      .conn .dot{ width:9px; height:9px; border-radius:50%; background:#5a6862; flex:none; }
+      .conn.on{ color:var(--ecg); }
+      .conn.on .dot{ background:var(--ecg); box-shadow:0 0 6px var(--ecg); }
+      .conn.connecting{ color:#d8b93c; }
+      .conn.connecting .dot{ background:#d8b93c; }
+      .conn.off{ color:#c96a5e; }
+      .conn.off .dot{ background:#c96a5e; }
+      .sync-label{
+        flex:none;
+        font-size:12px; font-weight:700; letter-spacing:.06em;
+        color:var(--muted);
+      }
+      .room-code{
+        font-family:var(--num-font);
+        font-size:14px; font-weight:700; letter-spacing:.04em;
+        color:var(--text);
+        word-break:break-all;
+      }
+      .room-input{
+        flex:1 1 140px; min-width:0;
+        background:var(--bg);
+        border:1px solid var(--line);
+        border-radius:8px;
+        color:var(--text);
+        font-family:var(--num-font);
+        font-size:14px;
+        padding:8px 10px;
+        min-height:2.75rem;
+      }
+      .room-input:focus-visible{ outline:2px solid var(--ecg); outline-offset:1px; }
+      .mini-btn{
+        appearance:none; cursor:pointer; flex:none;
+        background:var(--bg);
+        border:1px solid var(--line);
+        color:var(--text);
+        font-family:var(--sans);
+        font-size:13px; font-weight:700;
+        border-radius:8px;
+        padding:8px 14px;
+      }
+      .mini-btn:focus-visible{ outline:2px solid var(--ecg); outline-offset:2px; }
+      .sync-hint{ margin:0; font-size:12px; line-height:1.55; color:var(--muted); }
+      .controls{
+        display:flex; flex-direction:column; align-items:center;
+        gap:12px;
+        width:100%;
+      }
+      .controls[hidden]{ display:none; }
+
+      @media (max-width:420px){
+        .power-btn{ padding:10px 28px; min-width:104px; }
+        .pat-btn{ font-size:12px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="stage is-off" id="stage" aria-label="振動パターンの波形">
+      <canvas id="trace"></canvas>
+      <span class="ecg-tag" aria-hidden="true">DENMA</span>
+      <span class="readout" id="readout" aria-hidden="true">連続 · 70%</span>
+    </main>
+
+    <div class="deck">
+      <div class="sync-panel">
+        <div class="sync-row">
+          <div class="role-switch" role="group" aria-label="役割">
+            <button type="button" class="role-btn active" id="roleCtl" aria-pressed="true">操作側</button>
+            <button type="button" class="role-btn" id="roleView" aria-pressed="false">表示側</button>
+          </div>
+          <span class="conn" id="connStatus"><span class="dot" aria-hidden="true"></span><span id="connText">未接続</span></span>
+        </div>
+        <div class="sync-row" id="ctlRoomRow">
+          <span class="sync-label">部屋コード</span>
+          <code class="room-code" id="roomCode">…</code>
+          <button type="button" class="mini-btn" id="copyCodeBtn">コピー</button>
+        </div>
+        <div class="sync-row" id="viewRoomRow" hidden>
+          <label class="sync-label" for="roomInput">部屋コード</label>
+          <input class="room-input" id="roomInput" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="部屋コードを入力" />
+          <button type="button" class="mini-btn" id="joinBtn">接続</button>
+        </div>
+        <p class="sync-hint" id="ctlHint">表示側の端末でこの部屋コードを入力するか、URLの末尾に「?room=部屋コード」を付けて開くと、操作がそのまま連動します。コードを知っている人は接続できるので、取り扱いには注意してください。</p>
+        <p class="sync-hint" id="viewHint" hidden>操作側の状態に連動しています。端末のバイブレーションは、画面を一度タップすると有効になります。</p>
+      </div>
+
+      <div class="controls" id="controls">
+      <div class="pattern-grid" role="group" aria-label="振動パターン" id="patternGrid"></div>
+
+      <div class="slider-row">
+        <label class="slider-label" for="strength">強さ</label>
+        <input type="range" id="strength" min="0" max="100" step="1" value="70" aria-label="振動の強さ" />
+        <span class="slider-val" id="strengthVal">70%</span>
+      </div>
+
+      <div class="power-switch" role="group" aria-label="電マの電源">
+        <button type="button" class="power-btn" id="onBtn" aria-pressed="false">ON</button>
+        <button type="button" class="power-btn off-active" id="offBtn" aria-pressed="true">OFF</button>
+      </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js"></script>
+    <script>
+      (function(){
+        "use strict";
+
+        /* ---------- vibration patterns ---------- */
+        /* rate: pulses per minute. gain(t): 0..1 envelope at time t (seconds). */
+        var PATTERNS = [
+          { name: "連続",     rate: 150, gain: function(){ return 1; } },
+          { name: "パルス",   rate: 150, gain: function(t){ return (t % 1.2) < 0.8 ? 1 : 0; } },
+          { name: "リズム",   rate: 150, gain: function(t){
+              var m = t % 1.6;
+              if (m < 0.4) return 1;
+              if (m >= 0.6 && m < 1.0) return 0.8;
+              return 0;
+            } },
+          { name: "ウェーブ", rate: 150, gain: function(t){
+              return 0.35 + 0.65 * (0.5 - 0.5 * Math.cos(t * Math.PI * 2 / 4));
+            } },
+          { name: "ステップ", rate: 150, gain: function(t){
+              var levels = [0.3, 0.55, 0.8, 1];
+              return levels[Math.floor((t % 3.2) / 0.8)];
+            } },
+          { name: "ランダム", rate: 170, gain: function(t){
+              var n = Math.sin(Math.floor(t * 3) * 127.1) * 43758.5453;
+              return 0.25 + 0.75 * (n - Math.floor(n));
+            } },
+          { name: "速打ち",   rate: 260, gain: function(){ return 1; } },
+          { name: "ゆったり", rate: 72,  gain: function(){ return 1; } }
+        ];
+
+        var state = {
+          power: false,
+          pattern: 0,
+          strength: 0.7,   // 0..1 from the slider
+          time: 0,         // seconds, drives pattern envelopes
+          phase: 0,        // position inside current pulse, 0..1
+          swayPhase: 0,
+          ripplePhase: 0
+        };
+
+        var canvas = document.getElementById("trace");
+        var ctx = canvas.getContext("2d");
+        var stage = document.getElementById("stage");
+        var onBtn = document.getElementById("onBtn");
+        var offBtn = document.getElementById("offBtn");
+        var readout = document.getElementById("readout");
+        var slider = document.getElementById("strength");
+        var strengthVal = document.getElementById("strengthVal");
+        var patternGrid = document.getElementById("patternGrid");
+
+        /* ---------- canvas sizing ---------- */
+        var W = 0, H = 0;
+        function resize(){
+          var r = stage.getBoundingClientRect();
+          var dpr = Math.min(window.devicePixelRatio || 1, 2);
+          W = Math.max(280, Math.floor(r.width));
+          H = Math.max(200, Math.floor(r.height));
+          canvas.width = W * dpr;
+          canvas.height = H * dpr;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        if (window.ResizeObserver){ new ResizeObserver(resize).observe(stage); }
+        window.addEventListener("resize", resize);
+        resize();
+
+        /* ---------- vibration pulse shape ---------- */
+        function gauss(x, c, w){ var d = (x - c) / w; return Math.exp(-d * d); }
+        function pulseValue(p){
+          var v = 0;
+          v += 0.16 * gauss(p, 0.14, 0.035);    // rise
+          v += -0.12 * gauss(p, 0.285, 0.008);  // dip
+          v += 1.00 * gauss(p, 0.305, 0.007);   // main pulse
+          v += -0.28 * gauss(p, 0.325, 0.009);  // recoil
+          v += 0.32 * gauss(p, 0.56, 0.055);    // after-wave
+          return v;
+        }
+
+        /* scrolling sample buffer */
+        var buf = [];
+        function pushSamples(n, dt){
+          var pat = PATTERNS[state.pattern];
+          for (var i = 0; i < n; i++){
+            var stepDt = dt / n;
+            state.time += stepDt;
+            state.phase += stepDt * (pat.rate / 60);
+            state.swayPhase += stepDt * (14 / 60);
+            state.ripplePhase += stepDt * 18;
+            if (state.phase >= 1) state.phase -= 1;
+            if (state.swayPhase >= 1) state.swayPhase -= 1;
+            if (state.ripplePhase >= 1) state.ripplePhase -= 1;
+            var env = state.power ? pat.gain(state.time) * state.strength : 0;
+            var sway = 0.03 * Math.sin(state.swayPhase * Math.PI * 2);
+            var ripple = 0.035 * Math.sin(state.ripplePhase * Math.PI * 2);
+            buf.push((pulseValue(state.phase) + sway + ripple) * env);
+          }
+          var maxLen = Math.ceil(W / 2) + 4;
+          while (buf.length > maxLen) buf.shift();
+        }
+        function fillBuffer(){
+          buf = [];
+          for (var pf = 0; pf < 500; pf++){ pushSamples(2, 0.033); }
+        }
+        function flatBuffer(){
+          var maxLen = Math.ceil(W / 2) + 4;
+          buf = [];
+          for (var i = 0; i < maxLen; i++) buf.push(0);
+        }
+
+        function draw(){
+          ctx.clearRect(0, 0, W, H);
+          var base = H * 0.58;
+          if (!state.power){
+            // Stopped: one perfectly straight, motionless line ("ー")
+            // across the full width — no scroll, no sway, no dot.
+            ctx.beginPath();
+            ctx.strokeStyle = "#4a5751";
+            ctx.lineWidth = 2.4;
+            ctx.moveTo(0, base);
+            ctx.lineTo(W, base);
+            ctx.stroke();
+            return;
+          }
+          if (!buf.length) return;
+          var amp = H * 0.36;
+          var color = "#3dff73";
+          ctx.beginPath();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.4;
+          ctx.lineJoin = "round";
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 8;
+          for (var i = 0; i < buf.length; i++){
+            var x = W - (buf.length - 1 - i) * 2;
+            var y = base - buf[i] * amp;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.shadowBlur = 0;
+          // leading dot
+          var ly = base - buf[buf.length - 1] * amp;
+          ctx.beginPath();
+          ctx.fillStyle = color;
+          ctx.arc(W - 2, ly, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        /* starts OFF: flat line until the user presses ON */
+        flatBuffer();
+
+        /* ---------- main loop ---------- */
+        var lastTs = null;
+        function loop(ts){
+          requestAnimationFrame(loop);
+          if (lastTs === null){ lastTs = ts; return; }
+          var dt = Math.min(0.05, (ts - lastTs) / 1000);
+          lastTs = ts;
+          var samples = Math.max(1, Math.round(2 * (dt / 0.0167)));
+          if (state.power){
+            pushSamples(samples, dt * 2.1);
+          }
+          // While OFF nothing advances: time, phase, sway and the
+          // scroll all freeze, so the straight line stays perfectly still.
+          draw();
+        }
+        requestAnimationFrame(loop);
+
+        /* ---------- device vibration feedback ---------- */
+        /* Short pulses re-issued on a fast tick, scaled by the live
+           pattern envelope and the strength slider. */
+        var vibTimer = null;
+        function startVibration(){
+          stopVibration();
+          if (!("vibrate" in navigator)) return;
+          try {
+            var tick = function(){
+              if (!state.power) return;
+              var inten = PATTERNS[state.pattern].gain(state.time) * state.strength;
+              if (inten >= 0.12){
+                try { navigator.vibrate(Math.round(20 + inten * 80)); } catch (e) {}
+              }
+            };
+            tick();
+            vibTimer = setInterval(tick, 100);
+          } catch (e) { vibTimer = null; }
+        }
+        function stopVibration(){
+          if (vibTimer !== null){ clearInterval(vibTimer); vibTimer = null; }
+          if ("vibrate" in navigator){ try { navigator.vibrate(0); } catch (e) {} }
+        }
+        document.addEventListener("visibilitychange", function(){
+          if (document.hidden) stopVibration();
+        });
+        window.addEventListener("pagehide", stopVibration);
+
+        /* ---------- readout ---------- */
+        function updateReadout(){
+          readout.textContent = PATTERNS[state.pattern].name + " · " + Math.round(state.strength * 100) + "%";
+        }
+
+        /* ---------- pattern buttons ---------- */
+        var patBtns = [];
+        PATTERNS.forEach(function(pat, idx){
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "pat-btn" + (idx === state.pattern ? " active" : "");
+          b.textContent = pat.name;
+          b.setAttribute("aria-pressed", idx === state.pattern ? "true" : "false");
+          b.setAttribute("aria-label", "振動パターン " + pat.name);
+          b.addEventListener("click", function(){ setPattern(idx, true); });
+          patternGrid.appendChild(b);
+          patBtns.push(b);
+        });
+        function setPattern(idx, publish){
+          state.pattern = idx;
+          patBtns.forEach(function(pb, j){
+            pb.classList.toggle("active", j === idx);
+            pb.setAttribute("aria-pressed", j === idx ? "true" : "false");
+          });
+          updateReadout();
+          if (publish) publishState();
+        }
+
+        /* ---------- strength slider ---------- */
+        slider.addEventListener("input", function(){
+          state.strength = slider.value / 100;
+          strengthVal.textContent = slider.value + "%";
+          updateReadout();
+          publishState();
+        });
+
+        /* ---------- ON / OFF (hard stop: no fade-out) ---------- */
+        function setPower(on, opts){
+          opts = opts || {};
+          state.power = on;
+          onBtn.classList.toggle("on-active", on);
+          onBtn.setAttribute("aria-pressed", on ? "true" : "false");
+          offBtn.classList.toggle("off-active", !on);
+          offBtn.setAttribute("aria-pressed", !on ? "true" : "false");
+          stage.classList.toggle("is-off", !on);
+          if (on){
+            fillBuffer();   // waveform appears at full strength instantly
+          } else {
+            flatBuffer();   // trace snaps flat the moment OFF is hit
+            draw();
+          }
+          if (opts.vibrate){
+            if (on) startVibration(); else stopVibration();
+          }
+          if (opts.publish) publishState();
+        }
+        onBtn.addEventListener("click", function(){ setPower(true, { vibrate: true, publish: true }); });
+        offBtn.addEventListener("click", function(){ setPower(false, { vibrate: true, publish: true }); });
+
+        /* ---------- MQTT page-to-page sync ---------- */
+        /* Public brokers over WSS. State is published with retain:true so a
+           viewer that opens later immediately receives the latest state. */
+        var BROKERS = [
+          "wss://broker.hivemq.com:8884/mqtt",
+          "wss://broker.emqx.io:8084/mqtt"
+        ];
+        var roleCtlBtn = document.getElementById("roleCtl");
+        var roleViewBtn = document.getElementById("roleView");
+        var controlsEl = document.getElementById("controls");
+        var ctlRoomRow = document.getElementById("ctlRoomRow");
+        var viewRoomRow = document.getElementById("viewRoomRow");
+        var roomCodeEl = document.getElementById("roomCode");
+        var roomInput = document.getElementById("roomInput");
+        var joinBtn = document.getElementById("joinBtn");
+        var copyCodeBtn = document.getElementById("copyCodeBtn");
+        var connEl = document.getElementById("connStatus");
+        var connText = document.getElementById("connText");
+        var ctlHint = document.getElementById("ctlHint");
+        var viewHint = document.getElementById("viewHint");
+
+        var CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
+        function genRoomCode(){
+          var arr = new Uint32Array(24);
+          if (window.crypto && window.crypto.getRandomValues){
+            window.crypto.getRandomValues(arr);
+          } else {
+            for (var i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 4294967296);
+          }
+          var s = "";
+          for (var j = 0; j < arr.length; j++) s += CODE_CHARS[arr[j] % CODE_CHARS.length];
+          return s;
+        }
+        function topicFor(code){ return "muse-denma-rc/v1/" + code + "/state"; }
+
+        var role = "control";
+        var room = genRoomCode();
+        var urlRoom = null;
+        try { urlRoom = new URLSearchParams(window.location.search).get("room"); } catch (e) {}
+        if (urlRoom && urlRoom.trim()){
+          role = "view";
+          room = urlRoom.trim();
+        }
+
+        var client = null;
+        var brokerIdx = 0;
+
+        function setConn(kind, text){
+          connEl.className = "conn " + kind;
+          connText.textContent = text;
+        }
+
+        function publishState(){
+          if (role !== "control" || !client || !client.connected) return;
+          try {
+            client.publish(topicFor(room), JSON.stringify({
+              power: state.power,
+              pattern: state.pattern,
+              strength: state.strength
+            }), { retain: true, qos: 1 });
+          } catch (e) {}
+        }
+
+        function applyRemote(msg){
+          if (!msg) return;
+          if (typeof msg.pattern === "number" && PATTERNS[msg.pattern]) setPattern(msg.pattern, false);
+          if (typeof msg.strength === "number" && isFinite(msg.strength)){
+            state.strength = Math.min(1, Math.max(0, msg.strength));
+            slider.value = Math.round(state.strength * 100);
+            strengthVal.textContent = slider.value + "%";
+            updateReadout();
+          }
+          if (typeof msg.power === "boolean") setPower(msg.power, { vibrate: true, publish: false });
+        }
+
+        function connectMqtt(){
+          if (typeof mqtt === "undefined"){ setConn("off", "接続不可"); return; }
+          if (client){ try { client.end(true); } catch (e) {} client = null; }
+          setConn("connecting", "接続中");
+          var c = null;
+          try {
+            c = mqtt.connect(BROKERS[brokerIdx], {
+              clientId: "denma-" + genRoomCode().slice(0, 12),
+              keepalive: 30,
+              reconnectPeriod: 3000,
+              connectTimeout: 8000,
+              clean: true
+            });
+          } catch (e) { setConn("off", "切断"); return; }
+          client = c;
+          var opened = false, failed = false;
+          c.on("connect", function(){
+            opened = true;
+            setConn("on", "接続済み");
+            if (role === "view"){
+              try { c.subscribe(topicFor(room), { qos: 1 }); } catch (e) {}
+            } else {
+              publishState();
+            }
+          });
+          c.on("reconnect", function(){ setConn("connecting", "再接続中"); });
+          c.on("offline", function(){ setConn("off", "切断"); });
+          c.on("close", function(){ if (client === c && !opened) setConn("off", "切断"); });
+          c.on("error", function(){
+            if (opened || failed || client !== c) return;
+            failed = true;
+            if (brokerIdx < BROKERS.length - 1){
+              // primary broker unreachable: fall back to the spare broker
+              brokerIdx++;
+              try { c.end(true); } catch (e) {}
+              if (client === c) client = null;
+              connectMqtt();
+            } else {
+              setConn("off", "切断");
+            }
+          });
+          c.on("message", function(topic, payload){
+            if (role !== "view") return;
+            var msg = null;
+            try { msg = JSON.parse(payload.toString()); } catch (e) { return; }
+            applyRemote(msg);
+          });
+        }
+
+        function setRole(next){
+          role = next;
+          var view = role === "view";
+          roleCtlBtn.classList.toggle("active", !view);
+          roleCtlBtn.setAttribute("aria-pressed", !view ? "true" : "false");
+          roleViewBtn.classList.toggle("active", view);
+          roleViewBtn.setAttribute("aria-pressed", view ? "true" : "false");
+          controlsEl.hidden = view;
+          ctlRoomRow.hidden = view;
+          viewRoomRow.hidden = !view;
+          ctlHint.hidden = view;
+          viewHint.hidden = !view;
+          roomCodeEl.textContent = room;
+          if (view && !roomInput.value) roomInput.value = room;
+          brokerIdx = 0;
+          connectMqtt();
+        }
+        roleCtlBtn.addEventListener("click", function(){ if (role !== "control") setRole("control"); });
+        roleViewBtn.addEventListener("click", function(){ if (role !== "view") setRole("view"); });
+        joinBtn.addEventListener("click", function(){
+          var v = roomInput.value.trim();
+          if (!v) return;
+          room = v;
+          brokerIdx = 0;
+          connectMqtt();
+        });
+        roomInput.addEventListener("keydown", function(ev){
+          if (ev.key === "Enter"){ ev.preventDefault(); joinBtn.click(); }
+        });
+        copyCodeBtn.addEventListener("click", function(){
+          if (navigator.clipboard && navigator.clipboard.writeText){
+            navigator.clipboard.writeText(room).then(function(){
+              copyCodeBtn.textContent = "コピー済み";
+              setTimeout(function(){ copyCodeBtn.textContent = "コピー"; }, 1600);
+            }, function(){});
+          }
+        });
+        /* Some browsers only allow vibration after a user gesture:
+           a tap on the viewer screen (re)arms it while power is on. */
+        document.addEventListener("pointerdown", function(){
+          if (role === "view" && state.power) startVibration();
+        });
+
+        if (role === "view") roomInput.value = room;
+        setRole(role);
+
+        updateReadout();
+      })();
+    </script>
+  </body>
+</html>
